@@ -11,6 +11,9 @@ class OpenFoodFacts {
 
   final http.Client _client;
 
+  /// Bei schlechtem Netz nicht endlos warten.
+  static const timeout = Duration(seconds: 12);
+
   static const userAgent = 'MuScale/1.0 (https://github.com/Baum97/muscale)';
   static const _fields =
       'code,product_name,product_name_de,brands,quantity,product_quantity_unit,serving_quantity,nutriments';
@@ -18,7 +21,7 @@ class OpenFoodFacts {
   /// Liefert das Produkt als Datenbank-Eintrag oder null, wenn es nicht bekannt ist.
   Future<FoodsCompanion?> productByBarcode(String barcode) async {
     final uri = Uri.https('world.openfoodfacts.org', '/api/v2/product/$barcode.json', {'fields': _fields});
-    final response = await _client.get(uri, headers: {'User-Agent': userAgent});
+    final response = await _client.get(uri, headers: {'User-Agent': userAgent}).timeout(timeout);
     if (response.statusCode == 404) return null;
     if (response.statusCode != 200) throw OpenFoodFactsException('HTTP ${response.statusCode}');
     final json = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
@@ -36,7 +39,7 @@ class OpenFoodFacts {
       'page_size': '$pageSize',
       'fields': _fields,
     });
-    final response = await _client.get(uri, headers: {'User-Agent': userAgent});
+    final response = await _client.get(uri, headers: {'User-Agent': userAgent}).timeout(timeout);
     if (response.statusCode != 200) throw OpenFoodFactsException('HTTP ${response.statusCode}');
     final json = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
     final products = (json['products'] as List?) ?? const [];

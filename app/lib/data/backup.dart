@@ -15,7 +15,7 @@ class BackupException implements Exception {
   String toString() => message;
 }
 
-/// Alle Daten als JSON – Profil, Lebensmittel und Rezepte, Tagebuch, abgehakte Tage, Gewicht.
+/// Alle Daten als JSON – Profil, Lebensmittel und Rezepte, Tagebuch, abgehakte Tage, Gewicht, Wasser.
 Future<String> exportBackup(AppDatabase db, {DateTime? now}) async {
   final data = {
     'format': backupFormat,
@@ -28,6 +28,7 @@ Future<String> exportBackup(AppDatabase db, {DateTime? now}) async {
     'completedDays': [for (final r in await db.select(db.completedDays).get()) r.toJson()],
     'weightEntries': [for (final r in await db.select(db.weightEntries).get()) r.toJson()],
     'recipeIngredients': [for (final r in await db.select(db.recipeIngredients).get()) r.toJson()],
+    'waterIntakes': [for (final r in await db.select(db.waterIntakes).get()) r.toJson()],
   };
   return const JsonEncoder.withIndent(' ').convert(data);
 }
@@ -57,6 +58,7 @@ Future<void> importBackup(AppDatabase db, String text) async {
   final List<CompletedDay> completed;
   final List<WeightEntry> weights;
   final List<RecipeIngredient> ingredients;
+  final List<WaterIntake> water;
   try {
     profiles = rows('profiles').map(Profile.fromJson).toList();
     // Ältere Sicherungen kennen neuere Spalten noch nicht.
@@ -65,6 +67,7 @@ Future<void> importBackup(AppDatabase db, String text) async {
     completed = rows('completedDays').map(CompletedDay.fromJson).toList();
     weights = rows('weightEntries').map(WeightEntry.fromJson).toList();
     ingredients = rows('recipeIngredients').map(RecipeIngredient.fromJson).toList();
+    water = rows('waterIntakes').map(WaterIntake.fromJson).toList();
   } catch (_) {
     throw BackupException('Die Sicherung ist beschädigt.');
   }
@@ -73,6 +76,7 @@ Future<void> importBackup(AppDatabase db, String text) async {
     for (final TableInfo table in [
       db.recipeIngredients,
       db.diaryEntries,
+      db.waterIntakes,
       db.completedDays,
       db.weightEntries,
       db.foods,
@@ -87,6 +91,7 @@ Future<void> importBackup(AppDatabase db, String text) async {
       b.insertAll(db.completedDays, completed);
       b.insertAll(db.weightEntries, weights);
       b.insertAll(db.recipeIngredients, ingredients);
+      b.insertAll(db.waterIntakes, water);
     });
   });
 }

@@ -30,6 +30,8 @@ class _ScanScreenState extends State<ScanScreen> {
         showGallery: false,
         showToggleCamera: false,
         scanDelay: const Duration(milliseconds: 300),
+        // Für Strichcodes reicht 720p: weniger Rechenlast pro Bild, schneller und sparsamer als „high“.
+        resolution: ResolutionPreset.medium,
       ),
     );
   }

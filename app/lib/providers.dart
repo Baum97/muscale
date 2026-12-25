@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -48,34 +50,100 @@ final targetsProvider = Provider<Targets?>((ref) {
   );
 });
 
-/// Der im Tagebuch angezeigte Tag.
+/// Der heutige Tag. Springt um Mitternacht weiter (auch wenn die App offen bleibt) und beim Zurückkehren in die App.
+final currentDayProvider = NotifierProvider<CurrentDay, DateTime>(CurrentDay.new);
+
+class CurrentDay extends Notifier<DateTime> {
+  Timer? _timer;
+
+  @override
+  DateTime build() {
+    ref.onDispose(() => _timer?.cancel());
+    _schedule();
+    return today();
+  }
+
+  /// Ein einziger Timer bis kurz nach Mitternacht – kein regelmäßiges Abfragen.
+  void _schedule() {
+    _timer?.cancel();
+    final now = DateTime.now();
+    final midnight = DateTime(now.year, now.month, now.day + 1);
+    _timer = Timer(midnight.difference(now) + const Duration(seconds: 1), refresh);
+  }
+
+  void refresh() {
+    final t = today();
+    if (t != state) state = t;
+    _schedule();
+  }
+}
+
+/// Der im Tagebuch angezeigte Tag. Zeigt er „heute“, wandert er nach Mitternacht mit.
 final selectedDayProvider = NotifierProvider<SelectedDay, DateTime>(SelectedDay.new);
 
 class SelectedDay extends Notifier<DateTime> {
   @override
-  DateTime build() => today();
-
-  void shift(int days) {
-    final next = state.add(Duration(days: days));
-    if (!next.isAfter(today())) state = next;
+  DateTime build() {
+    ref.listen(currentDayProvider, (previous, next) {
+      if (state == previous) state = next;
+    });
+    return ref.read(currentDayProvider);
   }
 
-  void showToday() => state = today();
+  void shift(int days) => select(state.add(Duration(days: days)));
+
+  /// Zukünftige Tage sind gesperrt.
+  void select(DateTime day) {
+    final d = dayOf(day);
+    if (!d.isAfter(ref.read(currentDayProvider))) state = d;
+  }
+
+  void showToday() => state = ref.read(currentDayProvider);
 }
 
-final dayEntriesProvider = StreamProvider.family<List<EntryWithFood>, String>(
+// autoDispose: Beim Blättern durch Tage bleiben sonst alte Abfragen aktiv und laufen bei jeder Änderung mit.
+final dayEntriesProvider = StreamProvider.autoDispose.family<List<EntryWithFood>, String>(
   (ref, day) => ref.watch(databaseProvider).watchDay(day),
 );
 
-final dayCompleteProvider = StreamProvider.family<bool, String>(
+final dayCompleteProvider = StreamProvider.autoDispose.family<bool, String>(
   (ref, day) => ref.watch(databaseProvider).watchDayComplete(day),
 );
+
+/// Nährwerte pro Tag in einem Zeitraum (von, bis – Tagesschlüssel), z. B. für Wochenleiste und Statistik.
+final dayTotalsProvider = StreamProvider.autoDispose.family<Map<String, DayTotals>, (String, String)>(
+  (ref, range) => ref.watch(databaseProvider).watchDayTotals(range.$1, range.$2),
+);
+
+final waterProvider = StreamProvider.autoDispose.family<int, String>(
+  (ref, day) => ref.watch(databaseProvider).watchWater(day),
+);
+
+/// Trinkziel: 35 ml pro kg Körpergewicht, auf 250 ml gerundet, 1,5–4 l.
+final waterTargetProvider = Provider<int>((ref) {
+  final weight = ref.watch(weightTrendProvider).lastOrNull?.trendKg;
+  if (weight == null) return 2500;
+  return ((weight * 35 / 250).round() * 250).clamp(1500, 4000);
+});
+
+/// Einträge, die gerade weggewischt wurden. Sie verschwinden sofort, nicht erst, wenn die Datenbank antwortet
+/// (sonst stünde der weggewischte Eintrag noch einen Moment in der Liste).
+final hiddenEntriesProvider = NotifierProvider<HiddenEntries, Set<int>>(HiddenEntries.new);
+
+class HiddenEntries extends Notifier<Set<int>> {
+  @override
+  Set<int> build() => const {};
+
+  void hide(int id) => state = {...state, id};
+
+  void show(int id) => state = {...state}..remove(id);
+}
 
 final recentFoodsProvider = StreamProvider<List<Food>>((ref) => ref.watch(databaseProvider).watchRecentFoods());
 
 final favoritesProvider = StreamProvider<List<Food>>((ref) => ref.watch(databaseProvider).watchFavorites());
 
-final isFavoriteProvider = StreamProvider.family<bool, int>(
+final isFavoriteProvider = StreamProvider.autoDispose.family<bool, int>(
   (ref, foodId) => ref.watch(databaseProvider).watchIsFavorite(foodId),
 );
 
@@ -100,7 +168,7 @@ final checkInProvider = FutureProvider<CheckIn?>((ref) async {
   final completed = ref.watch(completedDaysProvider).value ?? const [];
   if (profile == null || targets == null) return null;
 
-  final end = today().subtract(const Duration(days: 1));
+  final end = ref.watch(currentDayProvider).subtract(const Duration(days: 1));
   final start = end.subtract(const Duration(days: evaluationWindowDays - 1));
   final entries = await db.entriesBetween(dayKey(start), dayKey(end));
   final kcalByDay = <String, double>{};
@@ -295,7 +363,7 @@ final homeWidgetProvider = Provider<HomeWidgetBridge>((ref) => AndroidHomeWidget
 
 /// Stand fürs Widget: immer der heutige Tag, unabhängig vom angezeigten Tag im Tagebuch.
 final widgetSnapshotProvider = Provider<WidgetSnapshot?>((ref) {
-  final day = today();
+  final day = ref.watch(currentDayProvider);
   final entries = ref.watch(dayEntriesProvider(dayKey(day))).value;
   final targets = ref.watch(targetsProvider);
   if (entries == null || targets == null) return null;

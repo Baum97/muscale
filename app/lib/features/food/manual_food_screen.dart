@@ -7,10 +7,12 @@ import '../../providers.dart';
 import '../../widgets/format.dart';
 
 /// Eingabe eines Lebensmittels wie auf der Nährwerttabelle (pro 100 g / 100 ml). Gibt das Lebensmittel zurück.
+/// Mit [food] werden die Angaben eines vorhandenen Lebensmittels korrigiert (auch von Open Food Facts).
 class ManualFoodScreen extends ConsumerStatefulWidget {
-  const ManualFoodScreen({super.key, this.barcode});
+  const ManualFoodScreen({super.key, this.barcode, this.food});
 
   final String? barcode;
+  final Food? food;
 
   @override
   ConsumerState<ManualFoodScreen> createState() => _ManualFoodScreenState();
@@ -25,6 +27,31 @@ class _ManualFoodScreenState extends ConsumerState<ManualFoodScreen> {
   bool _isLiquid = false;
 
   @override
+  void initState() {
+    super.initState();
+    final food = widget.food;
+    if (food == null) return;
+    String fmt(double? v) => v == null ? '' : number(v);
+    _name.text = food.name;
+    _brand.text = food.brand ?? '';
+    _serving.text = fmt(food.servingSize);
+    _isLiquid = food.isLiquid;
+    final values = {
+      _NutrientField.kcal: food.kcal,
+      _NutrientField.fat: food.fat,
+      _NutrientField.saturatedFat: food.saturatedFat,
+      _NutrientField.carbs: food.carbs,
+      _NutrientField.sugar: food.sugar,
+      _NutrientField.fiber: food.fiber,
+      _NutrientField.protein: food.protein,
+      _NutrientField.salt: food.salt,
+    };
+    for (final MapEntry(:key, :value) in values.entries) {
+      _fields[key]!.text = fmt(value);
+    }
+  }
+
+  @override
   void dispose() {
     for (final c in [_name, _brand, _serving, ..._fields.values]) {
       c.dispose();
@@ -36,26 +63,52 @@ class _ManualFoodScreenState extends ConsumerState<ManualFoodScreen> {
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-    final food = await ref
-        .read(databaseProvider)
-        .upsertFood(
-          FoodsCompanion.insert(
-            barcode: Value(widget.barcode),
-            name: _name.text.trim(),
-            brand: Value(_brand.text.trim().isEmpty ? null : _brand.text.trim()),
-            isLiquid: Value(_isLiquid),
-            servingSize: Value(_isLiquid ? null : parseNumber(_serving.text)),
-            source: FoodSource.custom,
-            kcal: _v(_NutrientField.kcal),
-            protein: _v(_NutrientField.protein),
-            carbs: _v(_NutrientField.carbs),
-            sugar: _v(_NutrientField.sugar),
-            fiber: _v(_NutrientField.fiber),
-            fat: _v(_NutrientField.fat),
-            saturatedFat: _v(_NutrientField.saturatedFat),
-            salt: _v(_NutrientField.salt),
-          ),
-        );
+    final db = ref.read(databaseProvider);
+    final existing = widget.food;
+    final values = FoodsCompanion(
+      name: Value(_name.text.trim()),
+      brand: Value(_brand.text.trim().isEmpty ? null : _brand.text.trim()),
+      isLiquid: Value(_isLiquid),
+      servingSize: Value(_isLiquid ? null : parseNumber(_serving.text)),
+      kcal: _v(_NutrientField.kcal),
+      protein: _v(_NutrientField.protein),
+      carbs: _v(_NutrientField.carbs),
+      sugar: _v(_NutrientField.sugar),
+      fiber: _v(_NutrientField.fiber),
+      fat: _v(_NutrientField.fat),
+      saturatedFat: _v(_NutrientField.saturatedFat),
+      salt: _v(_NutrientField.salt),
+    );
+    if (existing != null) {
+      // Einfach/mehrfach ungesättigt passen nach einer Korrektur ggf. nicht mehr zum Fett – dann neu berechnen.
+      final fatChanged = values.fat.value != existing.fat || values.saturatedFat.value != existing.saturatedFat;
+      final updated = await db.updateFood(
+        existing.id,
+        fatChanged
+            ? values.copyWith(monoUnsaturatedFat: const Value(null), polyUnsaturatedFat: const Value(null))
+            : values,
+      );
+      if (mounted) Navigator.of(context).pop(updated);
+      return;
+    }
+    final food = await db.upsertFood(
+      FoodsCompanion.insert(
+        barcode: Value(widget.barcode),
+        name: _name.text.trim(),
+        brand: Value(_brand.text.trim().isEmpty ? null : _brand.text.trim()),
+        isLiquid: Value(_isLiquid),
+        servingSize: Value(_isLiquid ? null : parseNumber(_serving.text)),
+        source: FoodSource.custom,
+        kcal: _v(_NutrientField.kcal),
+        protein: _v(_NutrientField.protein),
+        carbs: _v(_NutrientField.carbs),
+        sugar: _v(_NutrientField.sugar),
+        fiber: _v(_NutrientField.fiber),
+        fat: _v(_NutrientField.fat),
+        saturatedFat: _v(_NutrientField.saturatedFat),
+        salt: _v(_NutrientField.salt),
+      ),
+    );
     if (mounted) Navigator.of(context).pop(food);
   }
 
@@ -76,12 +129,19 @@ class _ManualFoodScreenState extends ConsumerState<ManualFoodScreen> {
   Widget build(BuildContext context) {
     final unit = _isLiquid ? '100 ml' : '100 g';
     return Scaffold(
-      appBar: AppBar(title: const Text('Lebensmittel eingeben')),
+      appBar: AppBar(title: Text(widget.food == null ? 'Lebensmittel eingeben' : 'Nährwerte bearbeiten')),
       body: Form(
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (widget.food?.source == FoodSource.openFoodFacts)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 16),
+                child: Text(
+                  'Deine Korrektur gilt nur in MuScale. Alte Einträge im Tagebuch rechnen mit den neuen Werten.',
+                ),
+              ),
             if (widget.barcode != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 16),

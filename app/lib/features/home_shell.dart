@@ -31,7 +31,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     ref.listenManual(scaleEnabledProvider, (was, enabled) {
       if (enabled && was == false) syncScale(context, ref, quiet: true);
     });
-    _lifecycle = AppLifecycleListener(onResume: () => syncScale(context, ref, quiet: true));
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        ref.read(currentDayProvider.notifier).refresh();
+        syncScale(context, ref, quiet: true);
+      },
+    );
     // Erinnerungen laden und neu einplanen.
     ref.read(remindersProvider);
 
@@ -59,7 +64,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     if (!isScanLink(uri)) return;
     final food = await scanAndLookup(context, ref);
     if (food != null && mounted) {
-      await showAmountSheet(context, food: food, day: dayKey(today()), meal: mealForNow());
+      await showAmountSheet(context, food: food, day: dayKey(ref.read(currentDayProvider)), meal: mealForNow());
     }
   }
 

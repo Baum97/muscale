@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../data/database.dart';
 import '../../domain/days.dart';
@@ -16,34 +18,56 @@ import '../info/info_screen.dart';
 class TodayScreen extends ConsumerWidget {
   const TodayScreen({super.key});
 
+  Future<void> _pickDay(BuildContext context, WidgetRef ref) async {
+    final now = ref.read(currentDayProvider);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: ref.read(selectedDayProvider),
+      firstDate: DateTime.utc(2020),
+      lastDate: now,
+    );
+    if (picked != null) ref.read(selectedDayProvider.notifier).select(picked);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final day = ref.watch(selectedDayProvider);
     final key = dayKey(day);
-    final entries = ref.watch(dayEntriesProvider(key)).value ?? const [];
+    final hidden = ref.watch(hiddenEntriesProvider);
+    final entries = (ref.watch(dayEntriesProvider(key)).value ?? const <EntryWithFood>[])
+        .where((e) => !hidden.contains(e.entry.id))
+        .toList();
     final complete = ref.watch(dayCompleteProvider(key)).value ?? false;
     final targets = ref.watch(targetsProvider);
     final totals = NutrientTotals.of(entries.map((e) => e.nutrients));
-    final isToday = day == today();
+    final now = ref.watch(currentDayProvider);
+    final isToday = day == now;
+    final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(isToday ? 'Heute' : weekdayDate(day)),
+        title: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => _pickDay(context, ref),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(child: Text(_dayTitle(day, now), overflow: TextOverflow.ellipsis)),
+                const SizedBox(width: 4),
+                const Icon(Icons.expand_more_rounded, size: 22),
+              ],
+            ),
+          ),
+        ),
         actions: [
+          if (!isToday)
+            TextButton(onPressed: () => ref.read(selectedDayProvider.notifier).showToday(), child: const Text('Heute')),
           IconButton(
             tooltip: 'Wissen',
             icon: const Icon(Icons.school_outlined),
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const InfoScreen())),
-          ),
-          IconButton(
-            tooltip: 'Vorheriger Tag',
-            icon: const Icon(Icons.chevron_left),
-            onPressed: () => ref.read(selectedDayProvider.notifier).shift(-1),
-          ),
-          IconButton(
-            tooltip: 'Nächster Tag',
-            icon: const Icon(Icons.chevron_right),
-            onPressed: isToday ? null : () => ref.read(selectedDayProvider.notifier).shift(1),
           ),
         ],
       ),
@@ -53,23 +77,34 @@ class TodayScreen extends ConsumerWidget {
         onPressed: () async {
           final food = await scanAndLookup(context, ref);
           if (food != null && context.mounted) {
-            await showAmountSheet(context, food: food, day: key, meal: mealForNow());
+            await showAmountSheet(context, food: food, day: key, meal: isToday ? mealForNow() : Meal.snacks);
           }
         },
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
         children: [
+          _WeekStrip(selected: day, today: now, target: targets?.calorieTarget),
+          const SizedBox(height: 12),
           if (targets != null) _SummaryCard(totals: totals, targets: targets),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+          _WaterCard(day: key),
+          const SizedBox(height: 12),
           for (final meal in Meal.values)
-            _MealSection(meal: meal, day: key, entries: entries.where((e) => e.entry.meal == meal).toList()),
-          const SizedBox(height: 8),
+            _MealSection(
+              meal: meal,
+              day: day,
+              today: now,
+              entries: entries.where((e) => e.entry.meal == meal).toList(),
+            ),
           Card(
-            color: complete ? Theme.of(context).colorScheme.secondaryContainer : null,
+            color: complete ? theme.colorScheme.secondaryContainer : null,
             child: CheckboxListTile(
               value: complete,
-              onChanged: (v) => ref.read(databaseProvider).setDayComplete(key, v ?? false),
+              onChanged: (v) {
+                HapticFeedback.selectionClick();
+                ref.read(databaseProvider).setDayComplete(key, v ?? false);
+              },
               title: const Text('Tag vollständig getrackt'),
               subtitle: const Text('Nur vollständige Tage zählen für deinen gemessenen Bedarf.'),
             ),
@@ -80,6 +115,13 @@ class TodayScreen extends ConsumerWidget {
   }
 }
 
+String _dayTitle(DateTime day, DateTime today) {
+  final diff = daysBetween(day, today);
+  if (diff == 0) return 'Heute';
+  if (diff == 1) return 'Gestern';
+  return DateFormat('EEE, d. MMMM', 'de').format(day);
+}
+
 /// Mahlzeit passend zur Uhrzeit (für Scans ohne gewählte Mahlzeit).
 Meal mealForNow() {
   final hour = DateTime.now().hour;
@@ -87,6 +129,129 @@ Meal mealForNow() {
   if (hour < 15) return Meal.lunch;
   if (hour >= 17 && hour < 22) return Meal.dinner;
   return Meal.snacks;
+}
+
+/// Woche Mo–So: Tag antippen zum Wechseln, wischen für die Woche davor/danach. Ein kleiner Ring zeigt je Tag,
+/// wie viel vom Kalorienziel gegessen wurde.
+class _WeekStrip extends ConsumerWidget {
+  const _WeekStrip({required this.selected, required this.today, required this.target});
+  final DateTime selected;
+  final DateTime today;
+  final int? target;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final monday = selected.subtract(Duration(days: selected.weekday - 1));
+    final days = [for (var i = 0; i < 7; i++) monday.add(Duration(days: i))];
+    final totals = ref.watch(dayTotalsProvider((dayKey(days.first), dayKey(days.last)))).value ?? const {};
+    final palette = ref.watch(paletteProvider);
+
+    void shiftWeek(int weeks) {
+      final target = selected.add(Duration(days: 7 * weeks));
+      ref.read(selectedDayProvider.notifier).select(target.isAfter(today) ? today : target);
+    }
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragEnd: (d) {
+        final v = d.primaryVelocity ?? 0;
+        if (v.abs() < 200) return;
+        HapticFeedback.selectionClick();
+        shiftWeek(v > 0 ? -1 : 1);
+      },
+      child: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(
+          children: [
+            for (final d in days)
+              Expanded(
+                child: _DayCell(
+                  day: d,
+                  selected: d == selected,
+                  isToday: d == today,
+                  enabled: !d.isAfter(today),
+                  progress: target == null || target! <= 0 ? 0 : (totals[dayKey(d)]?.kcal ?? 0) / target!,
+                  ringColor: ringColors(scheme, palette).last,
+                  onTap: () => ref.read(selectedDayProvider.notifier).select(d),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DayCell extends StatelessWidget {
+  const _DayCell({
+    required this.day,
+    required this.selected,
+    required this.isToday,
+    required this.enabled,
+    required this.progress,
+    required this.ringColor,
+    required this.onTap,
+  });
+
+  final DateTime day;
+  final bool selected;
+  final bool isToday;
+  final bool enabled;
+  final double progress;
+  final Color ringColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final muted = scheme.onSurfaceVariant.withValues(alpha: enabled ? 1 : 0.4);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: DateFormat('EEEE, d. MMMM', 'de').format(day),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: enabled ? onTap : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            children: [
+              Text(
+                DateFormat('EEEEE', 'de').format(day),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: isToday ? scheme.primary : muted,
+                  fontWeight: isToday ? FontWeight.w700 : null,
+                ),
+              ),
+              const SizedBox(height: 4),
+              ProgressRing(
+                progress: enabled ? progress : 0,
+                colors: [ringColor],
+                size: 38,
+                strokeWidth: 3,
+                child: Container(
+                  width: 28,
+                  height: 28,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: selected ? scheme.primary : null, shape: BoxShape.circle),
+                  child: Text(
+                    '${day.day}',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: selected ? scheme.onPrimary : (enabled ? scheme.onSurface : muted),
+                      fontFeatures: tabularFigures,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _SummaryCard extends ConsumerWidget {
@@ -208,6 +373,12 @@ class _SummaryCard extends ConsumerWidget {
                       ('Ungesättigt ≈', grams(totals.unsaturatedFat)),
                     ],
                   ),
+                  const SizedBox(height: 12),
+                  _DetailGroup(
+                    title: 'Sonstiges',
+                    color: scheme.outline,
+                    rows: [('Salz · unter 6 g', grams(totals.salt))],
+                  ),
                   if (totals.incomplete)
                     Padding(
                       padding: const EdgeInsets.only(top: 12),
@@ -320,46 +491,55 @@ class _DetailGroup extends StatelessWidget {
   }
 }
 
-class _MealSection extends ConsumerWidget {
-  const _MealSection({required this.meal, required this.day, required this.entries});
-  final Meal meal;
+/// Wasser: Gläser à 250 ml antippen; Ziel nach Körpergewicht.
+class _WaterCard extends ConsumerWidget {
+  const _WaterCard({required this.day});
   final String day;
-  final List<EntryWithFood> entries;
 
-  static IconData _icon(Meal meal) => switch (meal) {
-    Meal.breakfast => Icons.wb_twilight_rounded,
-    Meal.lunch => Icons.lunch_dining_rounded,
-    Meal.dinner => Icons.dinner_dining_rounded,
-    Meal.snacks => Icons.cookie_rounded,
-  };
+  static const glassMl = 250;
+  static const _water = Color(0xFF3B9BE0);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final sum = entries.fold<double>(0, (s, e) => s + (e.nutrients.kcal ?? 0));
+    final ml = ref.watch(waterProvider(day)).value ?? 0;
+    final target = ref.watch(waterTargetProvider);
+    final glasses = (target / glassMl).ceil();
+    final filled = ml ~/ glassMl;
+    final db = ref.read(databaseProvider);
+    String liters(int v) => '${NumberFormat('0.0#', 'de').format(v / 1000)} l';
+
+    void change(int delta) {
+      HapticFeedback.selectionClick();
+      db.addWater(day, delta);
+    }
+
     return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-            child: Row(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
                 Container(
                   width: 40,
                   height: 40,
-                  decoration: BoxDecoration(color: scheme.secondaryContainer, borderRadius: BorderRadius.circular(12)),
-                  child: Icon(_icon(meal), color: scheme.onSecondaryContainer, size: 22),
+                  decoration: BoxDecoration(
+                    color: _water.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.water_drop_rounded, color: _water, size: 22),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(meal.label, style: theme.textTheme.titleMedium),
+                      Text('Wasser', style: theme.textTheme.titleMedium),
                       Text(
-                        entries.isEmpty ? 'Noch nichts eingetragen' : kcal(sum.round()),
+                        '${liters(ml)} von ${liters(target)}',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: scheme.onSurfaceVariant,
                           fontFeatures: tabularFigures,
@@ -368,10 +548,167 @@ class _MealSection extends ConsumerWidget {
                     ],
                   ),
                 ),
+                IconButton(
+                  tooltip: 'Ein Glas weniger',
+                  onPressed: ml > 0 ? () => change(-glassMl) : null,
+                  icon: const Icon(Icons.remove_rounded),
+                ),
+                IconButton.filledTonal(
+                  tooltip: 'Ein Glas (250 ml)',
+                  onPressed: () => change(glassMl),
+                  icon: const Icon(Icons.add_rounded),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 2,
+              children: [
+                for (var i = 0; i < glasses; i++)
+                  InkResponse(
+                    radius: 20,
+                    // Glas antippen: bis hierhin füllen – oder das letzte volle Glas wieder leeren.
+                    onTap: () => change(((i + 1 == filled ? i : i + 1) * glassMl) - ml),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Icon(
+                        i < filled ? Icons.local_drink_rounded : Icons.local_drink_outlined,
+                        size: 26,
+                        color: i < filled ? _water : scheme.outlineVariant,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+enum _MealAction { copyFromPrevious, copyToToday, clear }
+
+class _MealSection extends ConsumerWidget {
+  const _MealSection({required this.meal, required this.day, required this.today, required this.entries});
+  final Meal meal;
+  final DateTime day;
+  final DateTime today;
+  final List<EntryWithFood> entries;
+
+  Future<void> _onAction(BuildContext context, WidgetRef ref, _MealAction action) async {
+    final db = ref.read(databaseProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    final key = dayKey(day);
+    void show(String text, {SnackBarAction? action}) => messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text), action: action));
+
+    switch (action) {
+      case _MealAction.copyFromPrevious:
+        final previous = dayKey(day.subtract(const Duration(days: 1)));
+        final n = await db.copyMeal(fromDay: previous, meal: meal, toDay: key);
+        show(
+          n == 0
+              ? 'Am Vortag war bei ${meal.label} nichts eingetragen.'
+              : '$n ${n == 1 ? 'Eintrag' : 'Einträge'} übernommen.',
+        );
+      case _MealAction.copyToToday:
+        final n = await db.copyMeal(fromDay: key, meal: meal, toDay: dayKey(today));
+        show('$n ${n == 1 ? 'Eintrag' : 'Einträge'} nach heute kopiert.');
+      case _MealAction.clear:
+        final removed = await db.clearMeal(key, meal);
+        show(
+          '${meal.label} geleert',
+          action: SnackBarAction(label: 'Rückgängig', onPressed: () => db.restoreEntries(removed)),
+        );
+    }
+  }
+
+  void _delete(BuildContext context, WidgetRef ref, EntryWithFood e) {
+    final db = ref.read(databaseProvider);
+    final hidden = ref.read(hiddenEntriesProvider.notifier);
+    hidden.hide(e.entry.id);
+    db.deleteEntry(e.entry.id);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('${e.food.name} gelöscht'),
+          action: SnackBarAction(
+            label: 'Rückgängig',
+            onPressed: () async {
+              await db.restoreEntry(e.entry);
+              hidden.show(e.entry.id);
+            },
+          ),
+        ),
+      );
+  }
+
+  void _edit(BuildContext context, EntryWithFood e) {
+    if (e.isQuickAdd) {
+      showQuickAddSheet(context, day: e.entry.day, meal: e.entry.meal, entry: e);
+    } else {
+      showAmountSheet(context, food: e.food, day: e.entry.day, meal: e.entry.meal, entry: e.entry);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final totals = NutrientTotals.of(entries.map((e) => e.nutrients));
+    final muted = theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant, fontFeatures: tabularFigures);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(color: scheme.secondaryContainer, borderRadius: BorderRadius.circular(12)),
+                  child: Icon(mealIcon(meal), color: scheme.onSecondaryContainer, size: 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(meal.label, style: theme.textTheme.titleMedium),
+                      Text(
+                        entries.isEmpty
+                            ? 'Noch nichts eingetragen'
+                            : '${kcal(totals.kcal.round())} · E ${number(totals.protein.roundToDouble())} · '
+                                  'K ${number(totals.carbs.roundToDouble())} · F ${number(totals.fat.roundToDouble())} g',
+                        style: muted,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
                 IconButton.filledTonal(
                   tooltip: '${meal.label} hinzufügen',
                   icon: const Icon(Icons.add_rounded),
-                  onPressed: () => showAddFoodSheet(context, day: day, meal: meal),
+                  onPressed: () => showAddFoodSheet(context, day: dayKey(day), meal: meal),
+                ),
+                PopupMenuButton<_MealAction>(
+                  tooltip: 'Mehr',
+                  icon: const Icon(Icons.more_vert_rounded),
+                  onSelected: (a) => _onAction(context, ref, a),
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(value: _MealAction.copyFromPrevious, child: Text('Vom Vortag übernehmen')),
+                    if (day != today && entries.isNotEmpty)
+                      const PopupMenuItem(value: _MealAction.copyToToday, child: Text('Nach heute kopieren')),
+                    if (entries.isNotEmpty)
+                      const PopupMenuItem(value: _MealAction.clear, child: Text('Mahlzeit leeren')),
+                  ],
                 ),
               ],
             ),
@@ -386,16 +723,23 @@ class _MealSection extends ConsumerWidget {
                 color: scheme.errorContainer,
                 child: Icon(Icons.delete_outline, color: scheme.onErrorContainer),
               ),
-              onDismissed: (_) => ref.read(databaseProvider).deleteEntry(e.entry.id),
+              onDismissed: (_) => _delete(context, ref, e),
               child: ListTile(
                 dense: true,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 title: Text(e.food.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: Text('${number(e.entry.amount)} ${e.food.isLiquid ? 'ml' : 'g'}'),
+                subtitle: Text(
+                  [
+                    e.isQuickAdd ? 'Schnelleintrag' : '${number(e.entry.amount)} ${e.food.isLiquid ? 'ml' : 'g'}',
+                    if (e.nutrients.protein case final p?) '${grams(p.roundToDouble())} Eiweiß',
+                  ].join(' · '),
+                  style: muted,
+                ),
                 trailing: Text(
                   kcal(e.nutrients.kcal?.round()),
                   style: theme.textTheme.labelLarge?.copyWith(fontFeatures: tabularFigures),
                 ),
+                onTap: () => _edit(context, e),
               ),
             ),
           if (entries.isNotEmpty) const SizedBox(height: 8),

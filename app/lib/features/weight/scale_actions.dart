@@ -45,9 +45,17 @@ Future<void> connectScale(BuildContext context, WidgetRef ref) async {
   }
 }
 
-/// Neue Messungen übernehmen, wenn die Waage verbunden ist. [quiet]: ohne Meldung (beim App-Start).
+DateTime? _lastQuietSync;
+
+/// Neue Messungen übernehmen, wenn die Waage verbunden ist. [quiet]: ohne Meldung (beim App-Start und beim
+/// Zurückkehren in die App) – dann höchstens alle 30 Minuten, um Health Connect und Akku zu schonen.
 Future<void> syncScale(BuildContext context, WidgetRef ref, {bool quiet = false}) async {
   if (!ref.read(scaleEnabledProvider)) return;
+  if (quiet) {
+    final last = _lastQuietSync;
+    if (last != null && DateTime.now().difference(last) < const Duration(minutes: 30)) return;
+    _lastQuietSync = DateTime.now();
+  }
   final messenger = ScaffoldMessenger.of(context);
   try {
     final count = await ref.read(scaleProvider).importInto(ref.read(databaseProvider));

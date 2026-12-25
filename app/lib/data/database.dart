@@ -18,7 +18,8 @@ enum Meal {
   final String label;
 }
 
-enum FoodSource { openFoodFacts, custom, recipe }
+/// quickAdd: Schnelleintrag ohne Lebensmittel – Nährwerte gelten für den ganzen Eintrag (Menge immer 100).
+enum FoodSource { openFoodFacts, custom, recipe, quickAdd }
 
 /// Profil – genau eine Zeile (id = 1).
 class Profiles extends Table {
@@ -77,6 +78,7 @@ class RecipeIngredients extends Table {
   RealColumn get amount => real()();
 }
 
+@TableIndex(name: 'diary_entries_day', columns: {#day})
 class DiaryEntries extends Table {
   IntColumn get id => integer().autoIncrement()();
 
@@ -102,6 +104,15 @@ class CompletedDays extends Table {
 class WeightEntries extends Table {
   TextColumn get day => text()();
   RealColumn get kg => real()();
+
+  @override
+  Set<Column> get primaryKey => {day};
+}
+
+/// Getrunkenes Wasser pro Tag in ml.
+class WaterIntakes extends Table {
+  TextColumn get day => text()();
+  IntColumn get ml => integer()();
 
   @override
   Set<Column> get primaryKey => {day};
@@ -134,14 +145,25 @@ class EntryWithFood {
   final Food food;
 
   Nutrients get nutrients => food.nutrients.forAmount(entry.amount);
+
+  bool get isQuickAdd => food.source == FoodSource.quickAdd;
 }
 
-@DriftDatabase(tables: [Profiles, Foods, DiaryEntries, CompletedDays, WeightEntries, RecipeIngredients])
+/// Nährwerte eines Tages (für Wochenleiste und Statistik).
+class DayTotals {
+  const DayTotals({required this.kcal, required this.protein, required this.carbs, required this.fat});
+  final double kcal;
+  final double protein;
+  final double carbs;
+  final double fat;
+}
+
+@DriftDatabase(tables: [Profiles, Foods, DiaryEntries, CompletedDays, WeightEntries, RecipeIngredients, WaterIntakes])
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? driftDatabase(name: 'muscale'));
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -151,6 +173,10 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(recipeIngredients);
       }
       if (from < 3) await m.addColumn(foods, foods.isFavorite);
+      if (from < 4) {
+        await m.createTable(waterIntakes);
+        await m.createIndex(diaryEntriesDay);
+      }
     },
   );
 
@@ -187,7 +213,9 @@ class AppDatabase extends _$AppDatabase {
   Future<List<Food>> searchFoods(String query, {int limit = 30}) {
     final pattern = '%${query.trim()}%';
     return (select(foods)
-          ..where((f) => f.name.like(pattern) | f.brand.like(pattern))
+          ..where(
+            (f) => (f.name.like(pattern) | f.brand.like(pattern)) & f.source.equalsValue(FoodSource.quickAdd).not(),
+          )
           ..orderBy([(f) => OrderingTerm.asc(f.name)])
           ..limit(limit))
         .get();
@@ -197,6 +225,7 @@ class AppDatabase extends _$AppDatabase {
   Stream<List<Food>> watchRecentFoods({int limit = 20}) {
     final lastUse = diaryEntries.createdAt.max();
     final query = select(foods).join([innerJoin(diaryEntries, diaryEntries.foodId.equalsExp(foods.id))])
+      ..where(foods.source.equalsValue(FoodSource.quickAdd).not())
       ..groupBy([foods.id])
       ..orderBy([OrderingTerm.desc(lastUse)])
       ..limit(limit);
@@ -296,10 +325,113 @@ class AppDatabase extends _$AppDatabase {
     return [for (final r in rows) EntryWithFood(r.readTable(diaryEntries), r.readTable(foods))];
   }
 
-  Future<void> addEntry({required String day, required Meal meal, required int foodId, required double amount}) =>
+  /// Liefert die ID des neuen Eintrags (für „Rückgängig“).
+  Future<int> addEntry({required String day, required Meal meal, required int foodId, required double amount}) =>
       into(diaryEntries).insert(DiaryEntriesCompanion.insert(day: day, meal: meal, foodId: foodId, amount: amount));
 
+  Future<void> updateEntry(int id, {required double amount, required Meal meal}) => (update(
+    diaryEntries,
+  )..where((e) => e.id.equals(id))).write(DiaryEntriesCompanion(amount: Value(amount), meal: Value(meal)));
+
   Future<void> deleteEntry(int id) => (delete(diaryEntries)..where((e) => e.id.equals(id))).go();
+
+  /// Stellt einen gelöschten Eintrag wieder her (Rückgängig) – mit derselben ID und Uhrzeit.
+  Future<void> restoreEntry(DiaryEntry entry) => into(diaryEntries).insertOnConflictUpdate(entry);
+
+  /// Schnelleintrag: legt ein eigenes „Lebensmittel“ mit den Werten für den ganzen Eintrag an.
+  Future<void> addQuickEntry({
+    required String day,
+    required Meal meal,
+    required String name,
+    required double kcal,
+    double? protein,
+    double? carbs,
+    double? fat,
+  }) => transaction(() async {
+    final food = await into(foods).insertReturning(
+      FoodsCompanion.insert(
+        name: name,
+        source: FoodSource.quickAdd,
+        kcal: Value(kcal),
+        protein: Value(protein),
+        carbs: Value(carbs),
+        fat: Value(fat),
+      ),
+    );
+    await addEntry(day: day, meal: meal, foodId: food.id, amount: 100);
+  });
+
+  /// Werte eines Schnelleintrags ändern.
+  Future<void> updateQuickEntry(
+    int foodId, {
+    required String name,
+    required double kcal,
+    double? protein,
+    double? carbs,
+    double? fat,
+  }) => (update(foods)..where((f) => f.id.equals(foodId))).write(
+    FoodsCompanion(
+      name: Value(name),
+      kcal: Value(kcal),
+      protein: Value(protein),
+      carbs: Value(carbs),
+      fat: Value(fat),
+      updatedAt: Value(DateTime.now()),
+    ),
+  );
+
+  /// Kopiert alle Einträge einer Mahlzeit auf einen anderen Tag (und ggf. eine andere Mahlzeit). Liefert die Anzahl.
+  Future<int> copyMeal({required String fromDay, required Meal meal, required String toDay, Meal? toMeal}) =>
+      transaction(() async {
+        final source =
+            await (select(diaryEntries)
+                  ..where((e) => e.day.equals(fromDay) & e.meal.equalsValue(meal))
+                  ..orderBy([(e) => OrderingTerm.asc(e.createdAt)]))
+                .get();
+        for (final e in source) {
+          var foodId = e.foodId;
+          // Schnelleinträge gehören zu genau einem Eintrag – für die Kopie ein eigenes Exemplar anlegen.
+          final food = await (select(foods)..where((f) => f.id.equals(e.foodId))).getSingle();
+          if (food.source == FoodSource.quickAdd) {
+            foodId = await into(foods).insert(food.toCompanion(false).copyWith(id: const Value.absent()));
+          }
+          await addEntry(day: toDay, meal: toMeal ?? meal, foodId: foodId, amount: e.amount);
+        }
+        return source.length;
+      });
+
+  /// Löscht alle Einträge einer Mahlzeit und gibt sie für „Rückgängig“ zurück.
+  Future<List<DiaryEntry>> clearMeal(String day, Meal meal) => transaction(() async {
+    final filter = diaryEntries.day.equals(day) & diaryEntries.meal.equalsValue(meal);
+    final removed = await (select(diaryEntries)..where((_) => filter)).get();
+    await (delete(diaryEntries)..where((_) => filter)).go();
+    return removed;
+  });
+
+  Future<void> restoreEntries(List<DiaryEntry> entries) =>
+      batch((b) => b.insertAllOnConflictUpdate(diaryEntries, entries));
+
+  /// Nährwerte pro Tag im Zeitraum (einschließlich). Tage ohne Einträge fehlen.
+  Stream<Map<String, DayTotals>> watchDayTotals(String from, String to) {
+    final query = select(diaryEntries).join([innerJoin(foods, foods.id.equalsExp(diaryEntries.foodId))])
+      ..where(diaryEntries.day.isBetweenValues(from, to));
+    return query.watch().map((rows) {
+      final sums = <String, List<double>>{};
+      for (final r in rows) {
+        final e = EntryWithFood(r.readTable(diaryEntries), r.readTable(foods));
+        final n = e.nutrients;
+        final s = sums.putIfAbsent(e.entry.day, () => [0, 0, 0, 0]);
+        s[0] += n.kcal ?? 0;
+        s[1] += n.protein ?? 0;
+        s[2] += n.carbs ?? 0;
+        s[3] += n.fat ?? 0;
+      }
+      return {
+        for (final MapEntry(:key, :value) in sums.entries)
+          key: DayTotals(kcal: value[0], protein: value[1], carbs: value[2], fat: value[3]),
+      };
+    });
+  }
 
   Stream<bool> watchDayComplete(String day) =>
       (select(completedDays)..where((d) => d.day.equals(day))).watchSingleOrNull().map((d) => d != null);
@@ -323,4 +455,28 @@ class AppDatabase extends _$AppDatabase {
       into(weightEntries).insertOnConflictUpdate(WeightEntriesCompanion.insert(day: day, kg: kg));
 
   Future<void> deleteWeight(String day) => (delete(weightEntries)..where((w) => w.day.equals(day))).go();
+
+  // Wasser
+
+  Stream<int> watchWater(String day) =>
+      (select(waterIntakes)..where((w) => w.day.equals(day))).watchSingleOrNull().map((w) => w?.ml ?? 0);
+
+  /// Ändert die Wassermenge eines Tages um [deltaMl] (nie unter 0).
+  Future<void> addWater(String day, int deltaMl) => transaction(() async {
+    final current = await (select(waterIntakes)..where((w) => w.day.equals(day))).getSingleOrNull();
+    final ml = ((current?.ml ?? 0) + deltaMl).clamp(0, 20000);
+    if (ml == 0) {
+      await (delete(waterIntakes)..where((w) => w.day.equals(day))).go();
+    } else {
+      await into(waterIntakes).insertOnConflictUpdate(WaterIntakesCompanion.insert(day: day, ml: ml));
+    }
+  });
+
+  // Lebensmittel bearbeiten
+
+  /// Überschreibt Name und Nährwerte eines Lebensmittels (z. B. falsche Angaben bei Open Food Facts).
+  Future<Food> updateFood(int id, FoodsCompanion values) async {
+    await (update(foods)..where((f) => f.id.equals(id))).write(values.copyWith(updatedAt: Value(DateTime.now())));
+    return (select(foods)..where((f) => f.id.equals(id))).getSingle();
+  }
 }

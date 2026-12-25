@@ -1,7 +1,11 @@
 package app.muscale.muscale
 
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -11,6 +15,7 @@ import android.widget.RemoteViews
 import es.antonborri.home_widget.HomeWidgetLaunchIntent
 import es.antonborri.home_widget.HomeWidgetProvider
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -19,6 +24,10 @@ import kotlin.math.roundToInt
  * Homescreen-Widget: Kalorien und Eiweiß von heute, Knopf zum Scanner.
  * Die App schreibt die Werte (siehe lib/services/home_widget_sync.dart); nach Mitternacht zeigt das Widget
  * von selbst einen leeren Tag, bis die App wieder geöffnet wird.
+ *
+ * Akku: kein regelmäßiges Aufwecken (updatePeriodMillis = 0). Neu gezeichnet wird nur, wenn die App neue Werte
+ * schreibt, und einmal nach Mitternacht über einen Wecker, der das Gerät nicht weckt (RTC statt RTC_WAKEUP) –
+ * er läuft, sobald das Handy ohnehin aktiv ist.
  */
 class TodayWidgetProvider : HomeWidgetProvider() {
 
@@ -68,6 +77,46 @@ class TodayWidgetProvider : HomeWidgetProvider() {
             )
             appWidgetManager.updateAppWidget(id, views)
         }
+        scheduleMidnightRefresh(context)
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        // Mitternacht, Uhrzeit oder Zeitzone geändert: Tag neu bestimmen.
+        if (intent.action == ACTION_MIDNIGHT || intent.action == Intent.ACTION_TIME_CHANGED ||
+            intent.action == Intent.ACTION_TIMEZONE_CHANGED
+        ) {
+            refresh(context)
+            return
+        }
+        super.onReceive(context, intent)
+    }
+
+    override fun onDisabled(context: Context) {
+        context.getSystemService(AlarmManager::class.java)?.cancel(refreshIntent(context))
+        super.onDisabled(context)
+    }
+
+    private fun scheduleMidnightRefresh(context: Context) {
+        val midnight = LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        context.getSystemService(AlarmManager::class.java)?.set(AlarmManager.RTC, midnight + 60_000, refreshIntent(context))
+    }
+
+    private fun refreshIntent(context: Context): PendingIntent {
+        val intent = Intent(context, TodayWidgetProvider::class.java).setAction(ACTION_MIDNIGHT)
+        return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    private fun refresh(context: Context) {
+        val manager = AppWidgetManager.getInstance(context)
+        val ids = manager.getAppWidgetIds(ComponentName(context, TodayWidgetProvider::class.java))
+        val intent = Intent(context, TodayWidgetProvider::class.java)
+            .setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+        context.sendBroadcast(intent)
+    }
+
+    companion object {
+        private const val ACTION_MIDNIGHT = "app.muscale.muscale.WIDGET_MIDNIGHT"
     }
 
     private fun format(value: Int) = String.format(Locale.GERMANY, "%,d", value)

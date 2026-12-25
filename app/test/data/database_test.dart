@@ -104,7 +104,13 @@ void main() {
           'fiber REAL NULL, fat REAL NULL, saturated_fat REAL NULL, mono_unsaturated_fat REAL NULL, '
           'poly_unsaturated_fat REAL NULL, salt REAL NULL, updated_at INTEGER NOT NULL DEFAULT 0)',
         );
+        raw.execute(
+          'CREATE TABLE diary_entries (id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, '
+          'meal INTEGER NOT NULL, food_id INTEGER NOT NULL REFERENCES foods (id), amount REAL NOT NULL, '
+          'created_at INTEGER NOT NULL DEFAULT 0)',
+        );
         raw.execute("INSERT INTO foods (name, source, kcal) VALUES ('Alt', 1, 100)");
+        raw.execute("INSERT INTO diary_entries (day, meal, food_id, amount) VALUES ('2026-10-01', 0, 1, 50)");
         raw.execute('PRAGMA user_version = 1');
       },
     );
@@ -119,6 +125,10 @@ void main() {
       ingredients: [Ingredient(old, 100)],
     );
     expect(recipe.kcal, 100);
+    // Version 4: Tagebuch bleibt erhalten, Wasser lässt sich speichern.
+    expect((await migrated.watchDay('2026-10-01').first).single.entry.amount, 50);
+    await migrated.addWater('2026-10-01', 250);
+    expect(await migrated.watchWater('2026-10-01').first, 250);
   });
 
   test('Favoriten markieren und wieder entfernen', () async {
@@ -129,5 +139,62 @@ void main() {
     expect(await db.watchIsFavorite(food.id).first, isTrue);
     await db.setFavorite(food.id, false);
     expect(await db.watchFavorites().first, isEmpty);
+  });
+
+  test('Mahlzeit vom Vortag übernehmen, leeren und wiederherstellen', () async {
+    final food = await db.upsertFood(oats());
+    await db.addEntry(day: '2026-10-14', meal: Meal.breakfast, foodId: food.id, amount: 50);
+    await db.addQuickEntry(day: '2026-10-14', meal: Meal.breakfast, name: 'Café', kcal: 300);
+    await db.addEntry(day: '2026-10-14', meal: Meal.lunch, foodId: food.id, amount: 80);
+
+    expect(await db.copyMeal(fromDay: '2026-10-14', meal: Meal.breakfast, toDay: '2026-10-15'), 2);
+    final copied = await db.watchDay('2026-10-15').first;
+    expect(copied.map((e) => e.entry.meal), everyElement(Meal.breakfast));
+    expect(copied.map((e) => e.nutrients.kcal), [186, 300]);
+
+    // Die Kopie eines Schnelleintrags ist unabhängig vom Original.
+    final quickCopy = copied.firstWhere((e) => e.isQuickAdd);
+    await db.updateQuickEntry(quickCopy.food.id, name: 'Café', kcal: 100);
+    final original = (await db.watchDay('2026-10-14').first).firstWhere((e) => e.isQuickAdd);
+    expect(original.nutrients.kcal, 300);
+
+    final removed = await db.clearMeal('2026-10-15', Meal.breakfast);
+    expect(await db.watchDay('2026-10-15').first, isEmpty);
+    await db.restoreEntries(removed);
+    expect(await db.watchDay('2026-10-15').first, hasLength(2));
+  });
+
+  test('Eintrag ändern, löschen und wiederherstellen', () async {
+    final food = await db.upsertFood(oats());
+    final id = await db.addEntry(day: '2026-10-14', meal: Meal.breakfast, foodId: food.id, amount: 50);
+    await db.updateEntry(id, amount: 120, meal: Meal.snacks);
+    final entry = (await db.watchDay('2026-10-14').first).single.entry;
+    expect((entry.amount, entry.meal), (120.0, Meal.snacks));
+    await db.deleteEntry(id);
+    await db.restoreEntry(entry);
+    expect((await db.watchDay('2026-10-14').first).single.entry.id, id);
+  });
+
+  test('Tagessummen und Schnelleinträge tauchen nicht in Suche und Verlauf auf', () async {
+    final food = await db.upsertFood(oats());
+    await db.addEntry(day: '2026-10-14', meal: Meal.breakfast, foodId: food.id, amount: 100);
+    await db.addQuickEntry(day: '2026-10-14', meal: Meal.snacks, name: 'Haferkeks', kcal: 200, protein: 3);
+    await db.addEntry(day: '2026-10-16', meal: Meal.lunch, foodId: food.id, amount: 50);
+
+    final totals = await db.watchDayTotals('2026-10-14', '2026-10-15').first;
+    expect(totals.keys, ['2026-10-14']);
+    expect(totals['2026-10-14']!.kcal, 572);
+    expect(totals['2026-10-14']!.protein, closeTo(16.5, 0.01));
+
+    expect((await db.searchFoods('Hafer')).map((f) => f.name), ['Haferflocken']);
+    expect((await db.watchRecentFoods().first).map((f) => f.name), ['Haferflocken']);
+  });
+
+  test('Wasser zählt hoch und runter, nie unter 0', () async {
+    await db.addWater('2026-10-14', 500);
+    await db.addWater('2026-10-14', -250);
+    expect(await db.watchWater('2026-10-14').first, 250);
+    await db.addWater('2026-10-14', -1000);
+    expect(await db.watchWater('2026-10-14').first, 0);
   });
 }
