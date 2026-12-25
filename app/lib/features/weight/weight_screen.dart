@@ -5,6 +5,7 @@ import '../../domain/days.dart';
 import '../../domain/trend.dart';
 import '../../providers.dart';
 import '../../widgets/format.dart';
+import '../progress/nutrition_stats.dart';
 import 'scale_actions.dart';
 import 'weight_chart.dart';
 
@@ -17,7 +18,7 @@ class WeightScreen extends ConsumerWidget {
     final checkIn = ref.watch(checkInProvider).value;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Gewicht'),
+        title: const Text('Fortschritt'),
         actions: [
           if (ref.watch(scaleEnabledProvider))
             IconButton(
@@ -39,17 +40,28 @@ class WeightScreen extends ConsumerWidget {
                 child: WeightChart(points: trend),
               ),
             ),
+          if (checkIn != null) ...[const SizedBox(height: 16), _CheckInCard(checkIn)],
           const SizedBox(height: 16),
-          if (checkIn != null) _CheckInCard(checkIn),
+          const NutritionStatsCard(),
           const SizedBox(height: 16),
-          if (trend.isNotEmpty) Text('Alle Wiegungen', style: Theme.of(context).textTheme.titleMedium),
-          for (final p in trend.reversed)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(kg(p.kg)),
-              subtitle: Text(weekdayDate(p.day)),
-              trailing: Text('Trend ${kg(p.trendKg)}'),
-              onLongPress: () => _confirmDelete(context, ref, p.day),
+          if (trend.isNotEmpty)
+            Card(
+              clipBehavior: Clip.antiAlias,
+              child: ExpansionTile(
+                shape: const Border(),
+                title: const Text('Alle Wiegungen'),
+                subtitle: Text('${trend.length} · lange drücken zum Löschen'),
+                children: [
+                  // Erst beim Aufklappen gebaut – bei vielen Wiegungen spart das Arbeit beim Öffnen des Tabs.
+                  for (final p in trend.reversed)
+                    ListTile(
+                      title: Text(kg(p.kg)),
+                      subtitle: Text(weekdayDate(p.day)),
+                      trailing: Text('Trend ${kg(p.trendKg)}'),
+                      onLongPress: () => _confirmDelete(context, ref, p.day),
+                    ),
+                ],
+              ),
             ),
         ],
       ),
@@ -94,14 +106,15 @@ class _WeighInCardState extends ConsumerState<_WeighInCard> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bitte ein Gewicht in kg eingeben.')));
       return;
     }
-    await ref.read(databaseProvider).saveWeight(dayKey(today()), value);
+    await ref.read(databaseProvider).saveWeight(dayKey(ref.read(currentDayProvider)), value);
     _controller.clear();
     if (mounted) FocusScope.of(context).unfocus();
   }
 
   @override
   Widget build(BuildContext context) {
-    final weighedToday = ref.watch(weightsProvider).value?.any((w) => w.day == dayKey(today())) ?? false;
+    final todayKey = dayKey(ref.watch(currentDayProvider));
+    final weighedToday = ref.watch(weightsProvider).value?.any((w) => w.day == todayKey) ?? false;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),

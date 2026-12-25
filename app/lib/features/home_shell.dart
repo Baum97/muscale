@@ -82,9 +82,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             label: 'Tagebuch',
           ),
           NavigationDestination(
-            icon: Icon(Icons.monitor_weight_outlined),
-            selectedIcon: Icon(Icons.monitor_weight),
-            label: 'Gewicht',
+            icon: Icon(Icons.insights_outlined),
+            selectedIcon: Icon(Icons.insights),
+            label: 'Fortschritt',
           ),
           NavigationDestination(
             icon: Icon(Icons.settings_outlined),

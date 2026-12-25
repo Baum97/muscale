@@ -560,24 +560,33 @@ class _WaterCard extends ConsumerWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 2,
+            const SizedBox(height: 4),
+            Row(
               children: [
                 for (var i = 0; i < glasses; i++)
-                  InkResponse(
-                    radius: 20,
-                    // Glas antippen: bis hierhin füllen – oder das letzte volle Glas wieder leeren.
-                    onTap: () => change(((i + 1 == filled ? i : i + 1) * glassMl) - ml),
-                    child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: Icon(
-                        i < filled ? Icons.local_drink_rounded : Icons.local_drink_outlined,
-                        size: 26,
-                        color: i < filled ? _water : scheme.outlineVariant,
+                  Expanded(
+                    child: Semantics(
+                      button: true,
+                      label: '${i + 1} ${i == 0 ? 'Glas' : 'Gläser'}',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        // Segment antippen: bis hierhin füllen – oder das letzte volle Glas wieder leeren.
+                        onTap: () => change(((i + 1 == filled ? i : i + 1) * glassMl) - ml),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 10),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            height: 10,
+                            decoration: BoxDecoration(
+                              color: i < filled ? _water : scheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
+                const SizedBox(width: 8),
               ],
             ),
           ],

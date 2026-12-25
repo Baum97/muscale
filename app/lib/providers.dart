@@ -115,6 +115,10 @@ final dayTotalsProvider = StreamProvider.autoDispose.family<Map<String, DayTotal
   (ref, range) => ref.watch(databaseProvider).watchDayTotals(range.$1, range.$2),
 );
 
+final trackedDaysProvider = StreamProvider.autoDispose<Set<String>>(
+  (ref) => ref.watch(databaseProvider).watchTrackedDays(),
+);
+
 final waterProvider = StreamProvider.autoDispose.family<int, String>(
   (ref, day) => ref.watch(databaseProvider).watchWater(day),
 );

@@ -101,4 +101,28 @@ void main() {
     expect(results.map((f) => f.name.value), ['Skyr']);
     expect(results.single.barcode.value, '111');
   });
+
+  test('Suche: erst Deutschland, bei wenigen Treffern weltweit ergänzt (ohne Doppelte)', () async {
+    final calls = <Uri>[];
+    Map<String, dynamic> product(String code) => {
+      'code': code,
+      'product_name': 'Quark $code',
+      'nutriments': {'energy-kcal_100g': 67},
+    };
+    final client = MockClient((r) async {
+      calls.add(r.url);
+      final german = r.url.queryParameters['tag_0'] == 'germany';
+      return http.Response(
+        jsonEncode({
+          'products': german ? [product('1')] : [product('1'), product('2')],
+        }),
+        200,
+      );
+    });
+    final results = await OpenFoodFacts(client: client).search('quark');
+    expect(calls.first.queryParameters['tag_0'], 'germany');
+    expect(calls.first.queryParameters['sort_by'], 'unique_scans_n');
+    expect(calls.last.queryParameters.containsKey('tag_0'), isFalse);
+    expect(results.map((f) => f.barcode.value), ['1', '2']);
+  });
 }

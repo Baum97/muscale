@@ -29,15 +29,27 @@ class OpenFoodFacts {
     return parseProduct(barcode, json['product'] as Map<String, dynamic>);
   }
 
-  /// Sucht Produkte nach Name. Liefert nur Produkte mit Barcode und Kalorienangabe.
+  /// Sucht Produkte nach Name: zuerst in Deutschland verkaufte, nach Beliebtheit (Anzahl Scans) sortiert –
+  /// so steht der Markenquark aus dem Supermarkt oben statt eines Produkts aus Übersee. Bei wenigen Treffern
+  /// kommt die weltweite Suche dazu. Liefert nur Produkte mit Barcode und Kalorienangabe.
   Future<List<FoodsCompanion>> search(String query, {int pageSize = 25}) async {
+    final local = await _search(query, pageSize: pageSize, country: 'germany');
+    if (local.length >= 8) return local;
+    final known = {for (final f in local) f.barcode.value};
+    final world = await _search(query, pageSize: pageSize);
+    return [...local, ...world.where((f) => known.add(f.barcode.value))];
+  }
+
+  Future<List<FoodsCompanion>> _search(String query, {required int pageSize, String? country}) async {
     final uri = Uri.https('world.openfoodfacts.org', '/cgi/search.pl', {
       'search_terms': query,
       'search_simple': '1',
       'action': 'process',
       'json': '1',
       'page_size': '$pageSize',
+      'sort_by': 'unique_scans_n',
       'fields': _fields,
+      if (country != null) ...{'tagtype_0': 'countries', 'tag_contains_0': 'contains', 'tag_0': country},
     });
     final response = await _client.get(uri, headers: {'User-Agent': userAgent}).timeout(timeout);
     if (response.statusCode != 200) throw OpenFoodFactsException('HTTP ${response.statusCode}');

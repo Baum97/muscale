@@ -105,6 +105,7 @@ Future<void> seed(AppDatabase db) async {
       await db.addEntry(day: d, meal: Meal.lunch, foodId: rice.id, amount: 300);
       await db.addEntry(day: d, meal: Meal.snacks, foodId: whey.id, amount: 30);
     }
+    await db.addWater(d, i == 0 ? 1250 : 2750);
     final noise = [0.3, -0.2, 0.1, 0.4, -0.3, 0.0, 0.2, -0.1, 0.3, -0.4, 0.1, 0.2, -0.2, 0.0, 0.1][i];
     await db.saveWeight(d, double.parse((84.0 - (14 - i) * 0.045 + noise).toStringAsFixed(1)));
   }
@@ -184,11 +185,30 @@ void main() {
 
   testWidgets('3 Gewicht', (tester) async {
     final db = await start(tester, {'theme_mode': 'light'});
-    await tester.tap(find.text('Gewicht').last);
+    await tester.tap(find.text('Fortschritt').last);
     await settle(tester);
     await tester.drag(find.byType(ListView).first, const Offset(0, -150));
     await settle(tester, 6);
     await shot(tester, '3_gewicht');
+    await finish(tester, db);
+  });
+
+  testWidgets('7 Statistik', (tester) async {
+    final db = await start(tester, {'theme_mode': 'light'});
+    await tester.tap(find.text('Fortschritt').last);
+    await settle(tester);
+    await tester.dragUntilVisible(find.text('Ernährung'), find.byType(ListView).first, const Offset(0, -200));
+    await tester.drag(find.byType(ListView).first, const Offset(0, -200));
+    await settle(tester, 6);
+    await shot(tester, '7_statistik');
+    await finish(tester, db);
+  });
+
+  testWidgets('8 Mahlzeiten', (tester) async {
+    final db = await start(tester, {'theme_mode': 'light'});
+    await tester.drag(find.byType(ListView).first, const Offset(0, -700));
+    await settle(tester, 6);
+    await shot(tester, '8_mahlzeiten');
     await finish(tester, db);
   });
 

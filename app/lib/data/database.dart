@@ -411,6 +411,12 @@ class AppDatabase extends _$AppDatabase {
   Future<void> restoreEntries(List<DiaryEntry> entries) =>
       batch((b) => b.insertAllOnConflictUpdate(diaryEntries, entries));
 
+  /// Alle Tage mit mindestens einem Eintrag.
+  Stream<Set<String>> watchTrackedDays() {
+    final query = selectOnly(diaryEntries, distinct: true)..addColumns([diaryEntries.day]);
+    return query.watch().map((rows) => {for (final r in rows) r.read(diaryEntries.day)!});
+  }
+
   /// Nährwerte pro Tag im Zeitraum (einschließlich). Tage ohne Einträge fehlen.
   Stream<Map<String, DayTotals>> watchDayTotals(String from, String to) {
     final query = select(diaryEntries).join([innerJoin(foods, foods.id.equalsExp(diaryEntries.foodId))])
