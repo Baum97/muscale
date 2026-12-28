@@ -1,5 +1,7 @@
 # ENTWURF für fdroiddata (metadata/app.muscale.muscale.yml) – siehe docs/VEROEFFENTLICHUNG.md, Kapitel 5.
 # Muss beim ersten F-Droid-Testbuild noch angepasst werden (v. a. sqlite3 aus dem Quellcode).
+# Außerdem: tesseract_ocr lädt Tesseract4Android als fertige AAR von jitpack – F-Droid verlangt den Bau aus dem
+# Quellcode (github.com/adaptech-cz/Tesseract4Android, Apache-2.0, baut mit NDK) als srclib.
 Categories:
   - Sports & Health
 License: GPL-3.0-only

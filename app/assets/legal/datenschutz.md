@@ -1,6 +1,6 @@
 # Datenschutzerklärung für MuScale
 
-Stand: Oktober 2026
+Stand: Dezember 2026
 
 ## Kurz gesagt
 
@@ -48,7 +48,7 @@ Rechtsgrundlage: Art. 6 Abs. 1 lit. b DSGVO (du forderst die Suche selbst an) un
 
 ### 2.3 Kamera
 
-Die Kamera wird nur verwendet, während du einen Barcode scannst. Die Bilder werden **auf dem Gerät** ausgewertet, nicht gespeichert und nicht übertragen. Du kannst die Kamera-Berechtigung jederzeit in den Android-Einstellungen entziehen.
+Die Kamera wird nur verwendet, während du einen Barcode scannst oder im Modus „Erfassen“ Essen fotografierst. Barcode und Schrift auf der Verpackung werden **auf dem Gerät** erkannt (ohne Internet, ohne Google-Dienste). Fotos werden nicht übertragen; sie liegen nur kurz im Zwischenspeicher der App und werden gelöscht, sobald du die Einträge übernimmst oder den Modus verlässt. Findet MuScale das Produkt nicht unter deinen eigenen Lebensmitteln, werden der erkannte Barcode bzw. bis zu zwei erkannte Wörter (z. B. Marke und Produktname) wie eine Suche an Open Food Facts gesendet (siehe 2.2). Du kannst die Kamera-Berechtigung jederzeit in den Android-Einstellungen entziehen.
 
 ### 2.4 Waage über Health Connect (optional)
 

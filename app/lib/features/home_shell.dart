@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../domain/days.dart';
 import '../providers.dart';
 import '../services/home_widget_sync.dart';
-import 'food/add_food.dart';
+import 'capture/text_entry.dart';
 import 'settings/settings_screen.dart';
 import 'today/today_screen.dart';
 import 'weight/scale_actions.dart';
@@ -62,10 +62,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     setState(() => _index = 0);
     ref.read(selectedDayProvider.notifier).showToday();
     if (!isScanLink(uri)) return;
-    final food = await scanAndLookup(context, ref);
-    if (food != null && mounted) {
-      await showAmountSheet(context, food: food, day: dayKey(ref.read(currentDayProvider)), meal: mealForNow());
-    }
+    await openCapture(context, day: dayKey(ref.read(currentDayProvider)), meal: mealForNow());
   }
 
   @override

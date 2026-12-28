@@ -12,6 +12,7 @@ import '../../providers.dart';
 import '../../theme.dart';
 import '../../widgets/format.dart';
 import '../../widgets/progress_ring.dart';
+import '../capture/text_entry.dart';
 import '../food/add_food.dart';
 import '../info/info_screen.dart';
 
@@ -72,14 +73,9 @@ class TodayScreen extends ConsumerWidget {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        icon: const Icon(Icons.qr_code_scanner),
-        label: const Text('Scannen'),
-        onPressed: () async {
-          final food = await scanAndLookup(context, ref);
-          if (food != null && context.mounted) {
-            await showAmountSheet(context, food: food, day: key, meal: isToday ? mealForNow() : Meal.snacks);
-          }
-        },
+        icon: const Icon(Icons.photo_camera_rounded),
+        label: const Text('Erfassen'),
+        onPressed: () => openCapture(context, day: key, meal: isToday ? mealForNow() : Meal.snacks),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
@@ -705,7 +701,7 @@ class _MealSection extends ConsumerWidget {
                 IconButton.filledTonal(
                   tooltip: '${meal.label} hinzufügen',
                   icon: const Icon(Icons.add_rounded),
-                  onPressed: () => showAddFoodSheet(context, day: dayKey(day), meal: meal),
+                  onPressed: () => showAddFoodSheet(context, ref, day: dayKey(day), meal: meal),
                 ),
                 PopupMenuButton<_MealAction>(
                   tooltip: 'Mehr',

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Kamera (Material Symbols „photo_camera“, Apache-2.0): öffnet den Erfassen-Modus. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <path android:fillColor="#FFFFFFFF"
-        android:pathData="M9.5,6.5v3h-3v-3H9.5M11,5H5v6h6V5L11,5zM9.5,14.5v3h-3v-3H9.5M11,13H5v6h6V13L11,13zM17.5,6.5v3h-3v-3H17.5M19,5h-6v6h6V5L19,5zM13,13h1.5v1.5H13V13zM14.5,14.5H16V16h-1.5V14.5zM16,13h1.5v1.5H16V13zM13,16h1.5v1.5H13V16zM14.5,17.5H16V19h-1.5V17.5zM16,16h1.5v1.5H16V16zM17.5,14.5H19V16h-1.5V14.5zM17.5,17.5H19V19h-1.5V17.5zM22,7h-2V4h-3V2h5V7zM22,22v-5h-2v3h-3v2H22zM2,22h5v-2H4v-3H2V22zM2,2v5h2V4h3V2H2z"/>
+        android:pathData="M12,17.5q1.875,0 3.188,-1.313T16.5,13q0,-1.875 -1.313,-3.188T12,8.5q-1.875,0 -3.188,1.313T7.5,13q0,1.875 1.313,3.188T12,17.5zM12,15.5q-1.05,0 -1.775,-0.725T9.5,13q0,-1.05 0.725,-1.775T12,10.5q1.05,0 1.775,0.725T14.5,13q0,1.05 -0.725,1.775T12,15.5zM4,21q-0.825,0 -1.413,-0.588T2,19L2,7q0,-0.825 0.588,-1.413T4,5h3.15L9,3h6l1.85,2L20,5q0.825,0 1.413,0.588T22,7v12q0,0.825 -0.588,1.413T20,21L4,21z"/>
 </vector>

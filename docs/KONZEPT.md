@@ -68,6 +68,23 @@ Gescannte und gesuchte Produkte werden lokal zwischengespeichert → zweiter Zug
   Danach optional Upload zu Open Food Facts.
 - Texterkennung der Nährwerttabelle: vorerst nicht (ohne Google nur Tesseract, zu schwach für Tabellen).
 
+### Erfassen: Fotos und Texteingabe
+
+Haupt-Knopf „Erfassen“ (Kamera-Symbol, auch im Widget). Ablauf für den Teller: wiegen → Foto → Menge → nächstes.
+Die Kamera bleibt offen, alles landet in einer Liste („Teller prüfen“), ein Tipp trägt alles ein.
+
+- **Foto → Barcode im Bild** (zxing auf dem Standbild): sicherster Weg, daher Hinweis „Barcode-Seite“.
+- **Foto → Schrift** (Tesseract 4 über `tesseract_ocr` / Tesseract4Android, deutsches „fast“-Modell 1,5 MB im App-Paket).
+  Vorher Graustufen + Kontrast (`image`, im Isolate) – auf Verpackungen deutlich besser. Erkannte Wörter werden
+  zuerst mit eigenen Lebensmitteln abgeglichen (Produktname zählt, Marke ist Bonus), sonst die zwei markantesten
+  Wörter als Suche an Open Food Facts.
+- **Barcode im Sucher** wird auch ohne Foto übernommen.
+- **Texteingabe** „Kelloggs Chocos 20g, 200 ml Milch, 2 Eier“: Komma/Zeile/„und“ trennen; g, kg, ml, cl, l, Stück,
+  Portion, Scheibe; Zahl ohne Einheit = g/ml, kleine Zahl vorne = Stück. Tippfehler-tolerant (1 Zeichen), Umlaute egal.
+- Ohne Menge: 1 Portion, sonst 100 g. Stück ohne bekannte Portionsgröße → Menge muss eingetragen werden.
+- Kein KI-Dienst, keine laufenden Kosten, alles offline außer der Produktsuche. Fotos werden nach dem Eintragen gelöscht.
+- Bewusst nicht: Erkennen von unverpacktem Essen auf dem Teller (bräuchte ein großes Modell; lokal zu ungenau).
+
 ### Mengenauswahl nach dem Scan
 
 | Feste Lebensmittel | Getränke |

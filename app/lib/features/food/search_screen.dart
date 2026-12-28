@@ -11,7 +11,10 @@ import 'add_food.dart';
 /// Suche nach Name: erst gespeicherte Lebensmittel, dann Open Food Facts. Gibt das gewählte Lebensmittel zurück.
 /// Ohne Suchtext: letzte Suchen und zuletzt gegessene Lebensmittel.
 class SearchScreen extends ConsumerStatefulWidget {
-  const SearchScreen({super.key});
+  const SearchScreen({super.key, this.initialQuery = ''});
+
+  /// Startet direkt mit diesem Suchtext (z. B. aus einer Foto- oder Texteingabe).
+  final String initialQuery;
 
   @override
   ConsumerState<SearchScreen> createState() => _SearchScreenState();
@@ -35,6 +38,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   void initState() {
     super.initState();
     _loadHistory();
+    final q = widget.initialQuery.trim();
+    if (q.isNotEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => _searchFor(q));
   }
 
   @override

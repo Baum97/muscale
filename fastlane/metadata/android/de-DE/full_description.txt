@@ -10,7 +10,9 @@ Zu Beginn schätzt MuScale deinen Kalorienbedarf aus Größe, Alter, Geschlecht,
 • Berechnete Werte sind ehrlich mit „≈“ gekennzeichnet
 
 <b>Schnell eintragen</b>
+• Teller-Modus: wiegen, Packung fotografieren, Menge tippen, nächstes – alles mit einem Tipp eintragen
 • Barcode scannen – Produktdaten von Open Food Facts
+• Einfach eintippen: „Kelloggs Chocos 20g, 200 ml Milch“
 • Suche nach Namen, Favoriten, „Zuletzt gegessen“
 • Mengen per Schnellauswahl: 1 Portion, 50 g, 100 g, 150 g oder übliche Getränkegrößen
 • Eigene Lebensmittel und Rezepte mit Portionen und Gewicht nach dem Kochen
@@ -21,7 +23,7 @@ Zu Beginn schätzt MuScale deinen Kalorienbedarf aus Größe, Alter, Geschlecht,
 • Erinnerungen ans Wiegen und ans Abschließen des Tages
 
 <b>Homescreen-Widget</b>
-Kalorien und Eiweiß von heute auf einen Blick – mit Knopf, der direkt den Barcode-Scanner öffnet.
+Kalorien und Eiweiß von heute auf einen Blick – mit Knopf, der direkt die Kamera öffnet.
 
 <b>Dein Look</b>
 Hell oder dunkel, Hauptfarbe Waldgrün, Dunkelrot, Oliv, Schwarz, Blau oder Weiß – jeweils mit passender Akzentfarbe.

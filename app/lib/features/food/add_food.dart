@@ -9,22 +9,27 @@ import '../../providers.dart';
 import '../../theme.dart';
 import '../../widgets/format.dart';
 import '../scan/scan_screen.dart';
+import '../capture/text_entry.dart';
 import 'manual_food_screen.dart';
 import 'recipe_screen.dart';
 import 'search_screen.dart';
 
 /// Einstieg „Essen hinzufügen“: Lebensmittel wählen, dann Menge.
-Future<void> showAddFoodSheet(BuildContext context, {required String day, required Meal meal}) async {
-  var quick = false;
+Future<void> showAddFoodSheet(BuildContext context, WidgetRef ref, {required String day, required Meal meal}) async {
+  PickerAction? action;
   final food = await showFoodPicker(
     context,
     title: '${meal.label} hinzufügen',
     offerNewRecipe: true,
-    onQuickAdd: () => quick = true,
+    onAction: (a) => action = a,
   );
   if (!context.mounted) return;
-  if (quick) {
+  if (action == PickerAction.quickAdd) {
     await showQuickAddSheet(context, day: day, meal: meal);
+  } else if (action == PickerAction.photo) {
+    await openCapture(context, day: day, meal: meal);
+  } else if (action == PickerAction.text) {
+    await openTextEntry(context, ref, day: day, meal: meal);
   } else if (food != null) {
     await showAmountSheet(context, food: food, day: day, meal: meal);
   }
@@ -32,20 +37,22 @@ Future<void> showAddFoodSheet(BuildContext context, {required String day, requir
 
 /// Lebensmittel wählen: scannen, suchen, manuell eingeben, Rezepte oder „Zuletzt gegessen“.
 /// [excludeId] blendet ein Lebensmittel aus (das Rezept, das gerade bearbeitet wird).
-/// [onQuickAdd]: zeigt „Schnelleintrag“; wird aufgerufen, bevor die Auswahl ohne Lebensmittel schließt.
+/// Was die Auswahl statt eines Lebensmittels auslösen kann.
+enum PickerAction { quickAdd, photo, text }
+
+/// [onAction]: zeigt Foto, Eintippen und Schnelleintrag; wird aufgerufen, bevor die Auswahl ohne Lebensmittel schließt.
 Future<Food?> showFoodPicker(
   BuildContext context, {
   required String title,
   bool offerNewRecipe = false,
   int? excludeId,
-  VoidCallback? onQuickAdd,
+  ValueChanged<PickerAction>? onAction,
 }) {
   return showModalBottomSheet<Food>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) =>
-        _FoodPicker(title: title, offerNewRecipe: offerNewRecipe, excludeId: excludeId, onQuickAdd: onQuickAdd),
+    builder: (_) => _FoodPicker(title: title, offerNewRecipe: offerNewRecipe, excludeId: excludeId, onAction: onAction),
   );
 }
 
@@ -54,12 +61,12 @@ class _FoodPicker extends ConsumerWidget {
     required this.title,
     required this.offerNewRecipe,
     required this.excludeId,
-    required this.onQuickAdd,
+    required this.onAction,
   });
   final String title;
   final bool offerNewRecipe;
   final int? excludeId;
-  final VoidCallback? onQuickAdd;
+  final ValueChanged<PickerAction>? onAction;
 
   /// Führt [open] aus und schließt danach die Auswahl mit dem gewählten Lebensmittel.
   Future<void> _via(BuildContext context, Future<Food?> Function() open) async {
@@ -77,7 +84,11 @@ class _FoodPicker extends ConsumerWidget {
     final recipes = (ref.watch(recipesProvider).value ?? const <Food>[]).where(keep).toList();
     final recent = (ref.watch(recentFoodsProvider).value ?? const <Food>[]).where(keep).toList();
     final theme = Theme.of(context);
-    final quickAdd = onQuickAdd;
+    final action = onAction;
+    void pick(PickerAction a) {
+      action!(a);
+      Navigator.of(context).pop();
+    }
 
     Widget header(String text) => Padding(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
@@ -101,12 +112,28 @@ class _FoodPicker extends ConsumerWidget {
             child: Row(
               children: [
                 Expanded(
-                  child: _BigAction(
-                    icon: Icons.qr_code_scanner_rounded,
-                    label: 'Scannen',
-                    onTap: () => _via(context, () => scanAndLookup(context, ref)),
-                  ),
+                  child: action != null
+                      ? _BigAction(
+                          icon: Icons.photo_camera_rounded,
+                          label: 'Foto',
+                          onTap: () => pick(PickerAction.photo),
+                        )
+                      : _BigAction(
+                          icon: Icons.qr_code_scanner_rounded,
+                          label: 'Scannen',
+                          onTap: () => _via(context, () => scanAndLookup(context, ref)),
+                        ),
                 ),
+                if (action != null) ...[
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _BigAction(
+                      icon: Icons.keyboard_alt_outlined,
+                      label: 'Eintippen',
+                      onTap: () => pick(PickerAction.text),
+                    ),
+                  ),
+                ],
                 const SizedBox(width: 12),
                 Expanded(
                   child: _BigAction(
@@ -119,15 +146,12 @@ class _FoodPicker extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 8),
-          if (quickAdd != null)
+          if (action != null)
             ListTile(
               leading: const Icon(Icons.bolt_rounded),
               title: const Text('Schnelleintrag'),
               subtitle: const Text('Nur Kalorien und Makros, ohne Lebensmittel'),
-              onTap: () {
-                quickAdd();
-                Navigator.of(context).pop();
-              },
+              onTap: () => pick(PickerAction.quickAdd),
             ),
           ListTile(
             leading: const Icon(Icons.edit_note_rounded),

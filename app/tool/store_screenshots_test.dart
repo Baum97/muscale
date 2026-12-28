@@ -14,11 +14,15 @@ import 'package:muscale/app.dart';
 import 'package:muscale/data/database.dart';
 import 'package:muscale/domain/days.dart';
 import 'package:muscale/domain/energy.dart';
+import 'package:muscale/domain/food_text.dart';
+import 'package:muscale/features/capture/plate.dart';
 import 'package:muscale/features/food/add_food.dart';
 import 'package:muscale/features/settings/appearance_screen.dart';
 import 'package:muscale/features/today/today_screen.dart';
 import 'package:muscale/providers.dart';
+import 'package:muscale/services/food_matcher.dart';
 import 'package:muscale/services/home_widget_sync.dart';
+import 'package:muscale/services/photo_reader.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Store-Screenshots aus der echten App mit Beispieldaten. Nicht Teil der normalen Tests.
@@ -124,6 +128,14 @@ class FakeHW implements HomeWidgetBridge {
   Future<Uri?> initialLaunch() async => null;
   @override
   Stream<Uri?> get clicks => const Stream.empty();
+}
+
+/// Foto-Erkennung ohne Kamera: liest „Whey“ von der Packung.
+class FakeReader implements PhotoReader {
+  @override
+  Future<String?> barcode(String path) async => null;
+  @override
+  Future<String> text(String path) async => 'WHEY PROTEIN\nVanille 1000g';
 }
 
 Future<void> settle(WidgetTester tester, [int n = 15]) async {
@@ -233,6 +245,36 @@ void main() {
     nav.push(MaterialPageRoute(builder: (_) => const AppearanceScreen()));
     await settle(tester, 8);
     await shot(tester, '6_farben');
+    await finish(tester, db);
+  });
+
+  testWidgets('9 Teller', (tester) async {
+    final db = await start(tester, {'theme_mode': 'light'});
+    final container = ProviderScope.containerOf(tester.element(find.byType(TodayScreen)));
+    final plate = PlateController(FoodMatcher(db, container.read(openFoodFactsProvider)), FakeReader());
+    // Ein Foto aus dem Repo, damit die Vorschau etwas zeigt.
+    final photo = File('../build/store/teller_foto.png')
+      ..parent.createSync(recursive: true)
+      ..writeAsBytesSync(File('../docs/branding/icon-512.png').readAsBytesSync());
+    await tester.runAsync(() async {
+      plate.addPhoto(photo.path, amount: 30);
+      for (final t in parseFoodText('Haferflocken 60g, Skyr, Heidelbeeren 80')) {
+        plate.addText(t);
+      }
+      while (plate.items.any((i) => i.busy)) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+    final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+    nav.push(
+      MaterialPageRoute(
+        builder: (_) => PlateScreen(controller: plate, day: dayKey(today()), meal: Meal.breakfast),
+      ),
+    );
+    await settle(tester, 8);
+    await tester.runAsync(() => precacheImage(FileImage(photo), tester.element(find.byType(PlateScreen))));
+    await settle(tester, 4);
+    await shot(tester, '9_teller');
     await finish(tester, db);
   });
 }
