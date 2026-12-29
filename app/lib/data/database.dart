@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
 import '../domain/energy.dart';
+import '../domain/micros.dart';
 import '../domain/nutrients.dart';
 
 part 'database.g.dart';
@@ -65,6 +66,9 @@ class Foods extends Table {
   RealColumn get monoUnsaturatedFat => real().nullable()();
   RealColumn get polyUnsaturatedFat => real().nullable()();
   RealColumn get salt => real().nullable()();
+
+  /// Vitamine/Mineralstoffe als JSON {"vitamin-c": 0.012, …} in g pro 100 g/ml (siehe Micro).
+  TextColumn get micros => text().nullable()();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
 }
 
@@ -130,6 +134,7 @@ extension FoodNutrients on Food {
     monoUnsaturatedFat: monoUnsaturatedFat,
     polyUnsaturatedFat: polyUnsaturatedFat,
     salt: salt,
+    micros: decodeMicros(micros),
   );
 }
 
@@ -163,7 +168,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? driftDatabase(name: 'muscale'));
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -176,6 +181,9 @@ class AppDatabase extends _$AppDatabase {
       if (from < 4) {
         await m.createTable(waterIntakes);
         await m.createIndex(diaryEntriesDay);
+      }
+      if (from < 5) {
+        await m.addColumn(foods, foods.micros);
       }
     },
   );
@@ -287,6 +295,7 @@ class AppDatabase extends _$AppDatabase {
       monoUnsaturatedFat: Value(n.monoUnsaturatedFat),
       polyUnsaturatedFat: Value(n.polyUnsaturatedFat),
       salt: Value(n.salt),
+      micros: Value(encodeMicros(n.micros)),
       updatedAt: Value(DateTime.now()),
     );
     return transaction(() async {

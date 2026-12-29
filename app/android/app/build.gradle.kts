@@ -69,7 +69,13 @@ android {
 
     buildTypes {
         release {
-            signingConfig = if (uploadStoreFile != null) signingConfigs.getByName("upload") else null
+            // Ohne Upload-Schlüssel: unsigniert (F-Droid signiert selbst). Für installierbare Test-Releases setzt die
+            // Release-Pipeline MUSCALE_TEST_SIGNING=1 → Debug-Schlüssel (nicht für Google Play).
+            signingConfig = when {
+                uploadStoreFile != null -> signingConfigs.getByName("upload")
+                System.getenv("MUSCALE_TEST_SIGNING") == "1" -> signingConfigs.getByName("debug")
+                else -> null
+            }
         }
     }
 

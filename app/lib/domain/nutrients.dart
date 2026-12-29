@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'micros.dart';
+
 /// Nährwerte pro 100 g bzw. 100 ml, wie auf dem Etikett. Fehlende Angaben sind null.
 class Nutrients {
   const Nutrients({
@@ -13,6 +15,7 @@ class Nutrients {
     this.monoUnsaturatedFat,
     this.polyUnsaturatedFat,
     this.salt,
+    this.micros = const {},
   });
 
   final double? kcal;
@@ -25,6 +28,9 @@ class Nutrients {
   final double? monoUnsaturatedFat;
   final double? polyUnsaturatedFat;
   final double? salt;
+
+  /// Vitamine und Mineralstoffe in g – meist nur ein Teil oder gar keine bekannt.
+  final Micros micros;
 
   /// Langkettige Kohlenhydrate (v. a. Stärke) = Kohlenhydrate − Zucker. Immer berechnet.
   double? get starch => carbs == null || sugar == null ? null : max(0, carbs! - sugar!);
@@ -54,6 +60,7 @@ class Nutrients {
       monoUnsaturatedFat: s(monoUnsaturatedFat),
       polyUnsaturatedFat: s(polyUnsaturatedFat),
       salt: s(salt),
+      micros: scaleMicros(micros, f),
     );
   }
 }
@@ -72,6 +79,11 @@ class NutrientTotals {
   double salt = 0;
   bool incomplete = false;
 
+  /// Summe je Mikronährstoff (g) und wie viele Einträge ihn angeben.
+  final Micros micros = {};
+  final Map<Micro, int> microCounts = {};
+  int count = 0;
+
   void add(Nutrients n) {
     double v(double? x) {
       if (x == null) incomplete = true;
@@ -88,6 +100,11 @@ class NutrientTotals {
     saturatedFat += v(n.saturatedFat);
     unsaturatedFat += v(n.unsaturatedFat);
     salt += n.salt ?? 0;
+    count++;
+    for (final e in n.micros.entries) {
+      micros[e.key] = (micros[e.key] ?? 0) + e.value;
+      microCounts[e.key] = (microCounts[e.key] ?? 0) + 1;
+    }
   }
 
   static NutrientTotals of(Iterable<Nutrients> items) {
@@ -121,5 +138,10 @@ Nutrients recipeNutrientsPer100(List<(Nutrients, double)> ingredients, double to
     monoUnsaturatedFat: sum((n) => n.monoUnsaturatedFat, requireAll: true),
     polyUnsaturatedFat: sum((n) => n.polyUnsaturatedFat, requireAll: true),
     salt: sum((n) => n.salt),
+    micros: {
+      for (final m in Micro.values)
+        if (parts.any((p) => p.micros.containsKey(m)))
+          m: parts.fold<double>(0, (a, p) => a + (p.micros[m] ?? 0)) * 100 / totalWeight,
+    },
   );
 }

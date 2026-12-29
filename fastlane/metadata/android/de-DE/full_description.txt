@@ -7,6 +7,7 @@ Zu Beginn schätzt MuScale deinen Kalorienbedarf aus Größe, Alter, Geschlecht,
 • Eiweiß, Kohlenhydrate und Fett mit Tageszielen für Kraftsport (Eiweiß pro kg Körpergewicht einstellbar)
 • Kohlenhydrate aufgeteilt in Zucker (kurzkettig), Stärke (langkettig) und Ballaststoffe
 • Fett aufgeteilt in gesättigte und ungesättigte Fettsäuren
+• Vitamine und Mineralstoffe (19) mit Anteil am DGE-Referenzwert – soweit auf dem Produkt angegeben
 • Berechnete Werte sind ehrlich mit „≈“ gekennzeichnet
 
 <b>Schnell eintragen</b>

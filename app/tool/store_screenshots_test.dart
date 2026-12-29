@@ -15,6 +15,7 @@ import 'package:muscale/data/database.dart';
 import 'package:muscale/domain/days.dart';
 import 'package:muscale/domain/energy.dart';
 import 'package:muscale/domain/food_text.dart';
+import 'package:muscale/domain/micros.dart';
 import 'package:muscale/features/capture/plate.dart';
 import 'package:muscale/features/food/add_food.dart';
 import 'package:muscale/features/settings/appearance_screen.dart';
@@ -89,6 +90,14 @@ Future<void> seed(AppDatabase db) async {
   final broccoli = await f('Brokkoli', 34, 2.8, 4, 1.7, 0.4, 0.1, fiber: 2.6);
   final oil = await f('Olivenöl', 824, 0, 0, 0, 91.6, 13.8);
   final whey = await f('Whey Protein Vanille', 380, 75, 8, 5, 5.5, 3.2, serving: 30);
+  // Vitamine/Mineralstoffe wie bei Open Food Facts (g pro 100 g).
+  Future<void> micros(Food food, Map<Micro, double> m) =>
+      db.updateFood(food.id, FoodsCompanion(micros: Value(encodeMicros(m))));
+  await micros(oats, {Micro.iron: 0.0042, Micro.magnesium: 0.13, Micro.zinc: 0.004, Micro.thiamin: 0.0006});
+  await micros(skyr, {Micro.calcium: 0.15, Micro.vitaminB12: 0.0000008, Micro.iodine: 0.000015});
+  await micros(berries, {Micro.vitaminC: 0.022, Micro.vitaminK: 0.000019, Micro.potassium: 0.08});
+  await micros(broccoli, {Micro.vitaminC: 0.09, Micro.vitaminK: 0.0001, Micro.folate: 0.00011, Micro.potassium: 0.3});
+  await micros(chicken, {Micro.niacin: 0.012, Micro.vitaminB6: 0.0005, Micro.selenium: 0.00002, Micro.zinc: 0.0009});
   final today0 = today();
   // 14 Tage zurück: vollständig getrackt, Gewicht sinkt langsam → gültiger Check-in.
   for (var i = 14; i >= 0; i--) {
@@ -275,6 +284,16 @@ void main() {
     await tester.runAsync(() => precacheImage(FileImage(photo), tester.element(find.byType(PlateScreen))));
     await settle(tester, 4);
     await shot(tester, '9_teller');
+    await finish(tester, db);
+  });
+
+  testWidgets('10 Mikros', (tester) async {
+    final db = await start(tester, {'theme_mode': 'light'});
+    await tester.tap(find.text('Vitamine & Mineralstoffe'));
+    await settle(tester, 8);
+    await tester.drag(find.byType(ListView).first, const Offset(0, -560));
+    await settle(tester, 6);
+    await shot(tester, '10_mikros');
     await finish(tester, db);
   });
 }

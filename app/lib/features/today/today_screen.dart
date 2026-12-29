@@ -10,6 +10,8 @@ import '../../domain/nutrients.dart';
 import '../../domain/targets.dart';
 import '../../providers.dart';
 import '../../theme.dart';
+import '../../domain/micros.dart';
+import '../../widgets/micros_view.dart';
 import '../../widgets/format.dart';
 import '../../widgets/progress_ring.dart';
 import '../capture/text_entry.dart';
@@ -83,6 +85,7 @@ class TodayScreen extends ConsumerWidget {
           _WeekStrip(selected: day, today: now, target: targets?.calorieTarget),
           const SizedBox(height: 12),
           if (targets != null) _SummaryCard(totals: totals, targets: targets),
+          if (entries.isNotEmpty) ...[const SizedBox(height: 12), _MicrosCard(totals: totals)],
           const SizedBox(height: 12),
           _WaterCard(day: key),
           const SizedBox(height: 12),
@@ -387,6 +390,34 @@ class _SummaryCard extends ConsumerWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Vitamine und Mineralstoffe des Tages – eingeklappt, oben die Zahl der bekannten.
+class _MicrosCard extends ConsumerWidget {
+  const _MicrosCard({required this.totals});
+  final NutrientTotals totals;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final sex = ref.watch(profileProvider).value?.sex;
+    final known = totals.micros.length;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Theme(
+        data: theme.copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          leading: Icon(Icons.eco_outlined, color: theme.colorScheme.primary),
+          title: const Text('Vitamine & Mineralstoffe'),
+          subtitle: Text(
+            known == 0 ? 'Keine Angaben zu den heutigen Lebensmitteln' : '$known von ${Micro.values.length} bekannt',
+          ),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          children: [MicroList(values: totals.micros, sex: sex, counts: totals.microCounts, entries: totals.count)],
         ),
       ),
     );

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart' show Value;
 import 'package:http/http.dart' as http;
 
+import '../domain/micros.dart';
 import 'database.dart';
 
 /// Produktsuche per Barcode und Name bei Open Food Facts (Daten unter ODbL).
@@ -98,6 +99,13 @@ FoodsCompanion parseProduct(String barcode, Map<String, dynamic> product) {
     monoUnsaturatedFat: Value(v('monounsaturated-fat')),
     polyUnsaturatedFat: Value(v('polyunsaturated-fat')),
     salt: Value(v('salt')),
+    micros: Value(
+      encodeMicros({
+        for (final m in Micro.values)
+          // Unsinnige Angaben (mehr als 10 g pro 100 g) verwerfen.
+          if (v(m.offKey) case final x? when x >= 0 && x < 10) m: x,
+      }),
+    ),
   );
 }
 

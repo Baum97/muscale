@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/database.dart';
+import '../../domain/micros.dart';
 import '../../providers.dart';
 import '../../widgets/format.dart';
 
@@ -24,6 +25,7 @@ class _ManualFoodScreenState extends ConsumerState<ManualFoodScreen> {
   final _brand = TextEditingController();
   final _serving = TextEditingController();
   final _fields = {for (final f in _NutrientField.values) f: TextEditingController()};
+  final _micros = {for (final m in Micro.values) m: TextEditingController()};
   bool _isLiquid = false;
 
   @override
@@ -49,11 +51,20 @@ class _ManualFoodScreenState extends ConsumerState<ManualFoodScreen> {
     for (final MapEntry(:key, :value) in values.entries) {
       _fields[key]!.text = fmt(value);
     }
+    for (final MapEntry(:key, :value) in food.nutrients.micros.entries) {
+      _micros[key]!.text = number(key.display(value));
+    }
   }
+
+  /// Eingegebene Mikronährstoffe in g pro 100 (Eingabe in mg bzw. µg).
+  String? _microsJson() => encodeMicros({
+    for (final MapEntry(:key, :value) in _micros.entries)
+      if (parseNumber(value.text) case final v? when v >= 0) key: key.toGrams(v),
+  });
 
   @override
   void dispose() {
-    for (final c in [_name, _brand, _serving, ..._fields.values]) {
+    for (final c in [_name, _brand, _serving, ..._fields.values, ..._micros.values]) {
       c.dispose();
     }
     super.dispose();
@@ -78,6 +89,7 @@ class _ManualFoodScreenState extends ConsumerState<ManualFoodScreen> {
       fat: _v(_NutrientField.fat),
       saturatedFat: _v(_NutrientField.saturatedFat),
       salt: _v(_NutrientField.salt),
+      micros: Value(_microsJson()),
     );
     if (existing != null) {
       // Einfach/mehrfach ungesättigt passen nach einer Korrektur ggf. nicht mehr zum Fett – dann neu berechnen.
@@ -107,6 +119,7 @@ class _ManualFoodScreenState extends ConsumerState<ManualFoodScreen> {
         fat: _v(_NutrientField.fat),
         saturatedFat: _v(_NutrientField.saturatedFat),
         salt: _v(_NutrientField.salt),
+        micros: Value(_microsJson()),
       ),
     );
     if (mounted) Navigator.of(context).pop(food);
@@ -181,6 +194,28 @@ class _ManualFoodScreenState extends ConsumerState<ManualFoodScreen> {
                   validator: (t) => _validate(f, t),
                 ),
               ),
+            const SizedBox(height: 16),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text('Vitamine & Mineralstoffe (optional)'),
+              subtitle: Text('pro $unit, nur was auf der Packung steht'),
+              initiallyExpanded: _micros.values.any((c) => c.text.isNotEmpty),
+              children: [
+                for (final m in Micro.values)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: TextFormField(
+                      controller: _micros[m],
+                      decoration: InputDecoration(labelText: m.label, suffixText: m.unit.symbol),
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      validator: (t) {
+                        final v = parseNumber(t ?? '');
+                        return v != null && (v < 0 || m.toGrams(v) >= 10) ? 'Ungültiger Wert' : null;
+                      },
+                    ),
+                  ),
+              ],
+            ),
             const SizedBox(height: 24),
             FilledButton(onPressed: _save, child: const Text('Speichern')),
           ],

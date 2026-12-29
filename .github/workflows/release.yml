@@ -38,7 +38,8 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.MUSCALE_KEYSTORE_BASE64 }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::warning::Keine Signier-Secrets – die Pakete sind unsigniert und nicht für Google Play geeignet."
+            echo "::warning::Keine Signier-Secrets – Test-Signatur (Debug-Schlüssel): installierbar, aber nicht für Google Play. Updates zwischen Test-Releases erfordern Neuinstallation."
+            echo "MUSCALE_TEST_SIGNING=1" >> "$GITHUB_ENV"
             exit 0
           fi
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload.jks"
@@ -74,3 +75,4 @@ jobs:
         with:
           files: release/*.apk
           generate_release_notes: true
+          prerelease: ${{ env.MUSCALE_TEST_SIGNING == '1' }}

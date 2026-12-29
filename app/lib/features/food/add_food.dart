@@ -8,6 +8,7 @@ import '../../domain/portions.dart';
 import '../../providers.dart';
 import '../../theme.dart';
 import '../../widgets/format.dart';
+import '../../widgets/micros_view.dart';
 import '../scan/scan_screen.dart';
 import '../capture/text_entry.dart';
 import 'manual_food_screen.dart';
@@ -445,6 +446,24 @@ class _AmountSheetState extends ConsumerState<_AmountSheet> {
             ),
             const SizedBox(height: 16),
             NutrientPreview(nutrients: n),
+            if (food.nutrients.micros.isNotEmpty)
+              Theme(
+                data: theme.copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  tilePadding: const EdgeInsets.symmetric(horizontal: 4),
+                  childrenPadding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                  title: Text(
+                    'Vitamine & Mineralstoffe (${food.nutrients.micros.length})',
+                    style: theme.textTheme.labelLarge,
+                  ),
+                  children: [
+                    MicroList(
+                      values: (n ?? food.nutrients.forAmount(100)).micros,
+                      sex: ref.watch(profileProvider).value?.sex,
+                    ),
+                  ],
+                ),
+              ),
             const SizedBox(height: 16),
             Wrap(
               spacing: 8,
